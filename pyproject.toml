@@ -1,0 +1,15 @@
+# RPC Security-Callback Triviality Verdict is a Binary Ninja plugin, not an installable Python distribution.
+# This file only configures the development tools.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib -q"
+
+[tool.coverage.run]
+source = ["rpc_callback_triviality"]
+branch = true
+
+[tool.coverage.report]
+include = ["rpc_callback_triviality/core/*"]
+fail_under = 90
+show_missing = true

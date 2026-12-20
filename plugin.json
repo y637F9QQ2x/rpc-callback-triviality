@@ -1,0 +1,30 @@
+{
+  "pluginmetadataversion": 2,
+  "name": "RPC Security-Callback Triviality Verdict",
+  "type": [
+    "helper"
+  ],
+  "api": [
+    "python3"
+  ],
+  "description": "Classify an RPC security callback: always-allow, attribute-blind or real-check",
+  "longdescription": "Classifies the security callback registered for each RPC interface into one of three strength classes, so a callback that performs no real authorization is flagged rather than skipped. always-allow: every return path yields RPC_S_OK, so the callback allows every caller (the shape of the Windows LSM denial-of-service issues CVE-2022-37998 and CVE-2022-37973). attribute-blind: the body never reads a call attribute or the auth client, so its return value is based on nothing about the caller. real-check: the body reads a call attribute or branches on the opnum, authentication level, client SID or protocol sequence.\n\n## Features\n\n- Three-class strength verdict per interface registration, with the deciding return sites named and the call-attribute reads and authorization branches listed.\n- A registration with no security callback is reported separately (not automatically fail-open: the runtime still filters unauthenticated calls without RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH).\n- The resolved callback address, return-site value-sets, callee inventory and branch facts are supplied as structured data (the research workflow deep verbs produce them); the plugin never derives the analysis from raw bytes.\n- Bounded and robust: registrations, return sites, callees and branches are capped, and only the plugin own ParseError is raised on malformed facts.\n\n## Usage\n\nUse the commands in `Plugins > RPC Security-Callback Triviality Verdict`: Classify Callbacks from File... (load JSON analysis data), Classify Callbacks from Text... (paste it) and Classify File and Export Result... (write the full result to JSON). Settings are under `Settings > RPC Security-Callback Triviality Verdict`.",
+  "license": {
+    "name": "MIT",
+    "text": "MIT License\n\nCopyright (c) 2026 Kazuma Matsumoto\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+  },
+  "platforms": [
+    "Darwin",
+    "Linux",
+    "Windows"
+  ],
+  "installinstructions": {
+    "Darwin": "Install via the Extension Manager (Plugins > Manage Extensions).",
+    "Linux": "Install via the Extension Manager (Plugins > Manage Extensions).",
+    "Windows": "Install via the Extension Manager (Plugins > Manage Extensions)."
+  },
+  "dependencies": {},
+  "version": "1.0.0",
+  "author": "Kazuma Matsumoto",
+  "minimumbinaryninjaversion": 10601
+}
