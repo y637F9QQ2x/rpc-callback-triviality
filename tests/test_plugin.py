@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 
 import binaryninja as bn
@@ -185,3 +186,57 @@ def test_message_box_shown_on_error(ui):
     bn.queue_response("get_text_line_input", "{bad json")
     assert plugin.classify_from_text(bn.BinaryView(b"")) is None
     assert bn.MESSAGES and bn.MESSAGES[-1][0] == plugin.TITLE
+
+
+def test_second_command_on_the_same_view_is_refused_while_the_first_runs(monkeypatch):
+    # Binary Ninja builds a fresh BinaryView wrapper per command call; the busy guard must match the
+    # core view, not the Python object, or two classifications run on one view at once.
+    first = bn.BinaryView(b"\x00" * 16, filename="lsm.dll")
+    second = copy.copy(first)
+    assert second is not first and id(second) != id(first) and second == first
+    inner = []
+    real_classify = plugin.adapter.classify_text
+
+    def classify_and_relaunch(text):
+        if not inner:
+            bn.queue_response("get_text_line_input", json.dumps(DATA))
+            inner.append(plugin.classify_from_text(second))
+        return real_classify(text)
+
+    monkeypatch.setattr(plugin.adapter, "classify_text", classify_and_relaunch)
+    bn.queue_response("get_text_line_input", json.dumps(DATA))
+    verdicts = plugin.classify_from_text(first)
+    assert verdicts is not None and len(verdicts) == 2
+    assert inner == [None]
+    assert any("already running on this view" in t for _l, t, _g in bn.LOG)
+    assert not plugin._RUNNING
+    # Once the first task has finished, the same view can be classified again.
+    bn.queue_response("get_text_line_input", json.dumps(DATA))
+    assert plugin.classify_from_text(second) is not None
+
+
+def test_commands_on_different_views_run_independently(monkeypatch):
+    first = bn.BinaryView(b"", filename="a.dll")
+    other = bn.BinaryView(b"", filename="b.dll")
+    assert first != other
+    inner = []
+    launched = []
+    real_classify = plugin.adapter.classify_text
+
+    def classify_and_launch_other(text):
+        if not launched:
+            launched.append(True)
+            bn.queue_response("get_text_line_input", json.dumps(DATA))
+            inner.append(plugin.classify_from_text(other))
+        return real_classify(text)
+
+    monkeypatch.setattr(plugin.adapter, "classify_text", classify_and_launch_other)
+    bn.queue_response("get_text_line_input", json.dumps(DATA))
+    assert plugin.classify_from_text(first) is not None
+    assert len(inner) == 1 and inner[0] is not None and len(inner[0]) == 2
+    assert not plugin._RUNNING
+
+
+def test_view_key_falls_back_to_id_for_an_unhashable_object():
+    unhashable = []
+    assert plugin._view_key(unhashable) == id(unhashable)

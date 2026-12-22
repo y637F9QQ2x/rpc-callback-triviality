@@ -102,8 +102,9 @@ def _escape(text: object) -> str:
     return "".join("\\" + char if char in _MARKDOWN_SPECIAL else char for char in flat)
 
 
-def _selected(verdicts: Sequence[CallbackVerdict], only_findings: bool) -> List[CallbackVerdict]:
-    rows = [verdict for verdict in verdicts if (verdict.is_finding or not only_findings)]
+def _selected(verdicts: Sequence[CallbackVerdict], only_findings: bool) -> List[Tuple[int, CallbackVerdict]]:
+    """The rows to show, each with its index in the full input (the exported ``verdicts`` list)."""
+    rows = [(index, verdict) for index, verdict in enumerate(verdicts) if (verdict.is_finding or not only_findings)]
     return rows
 
 
@@ -150,7 +151,7 @@ def markdown_report(verdicts: Sequence[CallbackVerdict], title: str, only_findin
         lines.append("No registrations to report.")
         lines.append("")
         return "\n".join(lines)
-    for index, verdict in enumerate(rows):
+    for index, verdict in rows:
         reg = verdict.registration
         heading = _name(reg.callback_name, reg.interface_name, index)
         lines.append(f"## {_escape(heading)}: {verdict.verdict}")
@@ -185,7 +186,7 @@ def plaintext_report(verdicts: Sequence[CallbackVerdict], title: str, only_findi
         lines.append("No registrations to report.")
         lines.append("")
         return "\n".join(lines)
-    for index, verdict in enumerate(rows):
+    for index, verdict in rows:
         reg = verdict.registration
         heading = _name(reg.callback_name, reg.interface_name, index)
         lines.append(f"[{verdict.verdict}] {heading} (callback {_addr(reg.callback_address)})")

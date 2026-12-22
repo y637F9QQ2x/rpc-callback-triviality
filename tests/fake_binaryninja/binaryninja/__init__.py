@@ -683,6 +683,10 @@ def _check_metadata(value: Any, depth: int = 0) -> None:
             _check_metadata(item, depth + 1)
 
 
+class _ViewHandle:
+    """Stand-in for the core ``BNBinaryView`` handle: one per core view, shared by its wrappers."""
+
+
 class BinaryView:
     """Bytearray-backed view with the subset of ``BinaryView`` used by the plugin."""
 
@@ -718,6 +722,23 @@ class BinaryView:
         self.reverted = 0
         self._session: Dict[str, Any] = {}
         self._snapshots: List[tuple] = []
+        # The core view handle.  Like the real API, every command gets a fresh wrapper object for the
+        # same core view (``copy.copy(view)`` models that here: a new object sharing this handle), and
+        # wrappers compare and hash by the handle, not by Python object identity.
+        self.handle = _ViewHandle()
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, BinaryView):
+            return NotImplemented
+        return self.handle is other.handle
+
+    def __ne__(self, other: object) -> bool:
+        if not isinstance(other, BinaryView):
+            return NotImplemented
+        return not self == other
+
+    def __hash__(self) -> int:
+        return hash(id(self.handle))
 
     # -- state snapshots for revert
     def _snapshot(self) -> tuple:

@@ -3,7 +3,7 @@
 The plugin exposes the callback-triviality classifier in the UI.  The caller supplies the
 analysis data - per interface registration, the resolved security-callback address and the
 callback body facts (return-site value-sets, callee inventory, call-attribute reads and
-branch facts) extracted by the research workflow's deep verbs - as JSON, in a file or typed
+branch facts) extracted by a deeper analysis - as JSON, in a file or typed
 in; the plugin runs the pure core and shows each registration's strength verdict.  Each
 command reports to the log and the status bar; with a UI it shows a Markdown report, and
 failures open a message box.  :func:`register` is idempotent.
@@ -109,7 +109,17 @@ def _present(bv: Any, verdicts: Sequence[CallbackVerdict], title: str) -> None:
 
 
 def _view_key(bv: Any) -> object:
-    return id(bv)
+    """The identity of the view behind ``bv``.
+
+    Binary Ninja hands each command a fresh ``BinaryView`` wrapper, so ``id(bv)`` differs between
+    two commands on the same view; the wrapper's own ``__eq__`` / ``__hash__`` compare the core
+    view handle, so the wrapper itself is the key.  An unhashable object falls back to its id.
+    """
+    try:
+        hash(bv)
+    except TypeError:
+        return id(bv)
+    return bv
 
 
 def _launch(bv: Any, task: "_ClassifyTask") -> Optional["_ClassifyTask"]:

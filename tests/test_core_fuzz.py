@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import random
+import time
 
 import json
 
@@ -212,3 +214,24 @@ def test_parse_registration_raises_only_parse_error():
         assert isinstance(reg.returns, tuple) and isinstance(reg.branches, tuple)
         assert reg.has_callback == (reg.callback_address is not None or
                                     (isinstance(obj, dict) and obj.get("callback") is not None))
+
+
+#: Wall-clock budget for :func:`test_large_input_stays_within_budget`, checked only under
+#: ``RPC_CALLBACK_TRIVIALITY_PERF`` (shared CI runners are several times slower than a workstation).
+LARGE_INPUT_BUDGET_SECONDS = 10.0
+
+
+def test_large_input_stays_within_budget():
+    """A large, valid input is classified in full; the clock comparison is opt-in."""
+    body = {"returns": [{"address": 0x1000 + i, "values": [0, 5]} for i in range(64)],
+            "callees": ["memset"] * 64 + ["RpcServerInqCallAttributes"],
+            "branches": [{"address": 0x2000 + i, "operand": "RPCProcNum", "relation": "=="} for i in range(64)]}
+    data = {"registrations": [{"callback_address": 0x10000 + i, "callback": body} for i in range(2000)]}
+    started = time.perf_counter()
+    result = rpc_callback_triviality(data)
+    elapsed = time.perf_counter() - started
+    assert result["registration_count"] == 2000
+    assert result["counts"]["real-check"] == 2000
+    assert all(len(row["authorization_branches"]) == 64 for row in result["verdicts"])
+    if os.environ.get("RPC_CALLBACK_TRIVIALITY_PERF"):
+        assert elapsed < LARGE_INPUT_BUDGET_SECONDS, f"classified in {elapsed:.2f} s"

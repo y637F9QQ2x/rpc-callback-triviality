@@ -99,7 +99,7 @@ def test_name_and_description(manifest):
 
 def test_version(manifest):
     version = manifest["version"]
-    assert VERSION_RE.match(version) and version == "1.0.0"
+    assert VERSION_RE.match(version) and version == "1.0.1"
     from rpc_callback_triviality import __version__
 
     assert __version__ == version
@@ -164,3 +164,56 @@ def test_ci_runs_the_full_matrix_with_coverage():
     assert "macos" not in ci.lower()
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "Vector35/plugin_actions@v1" in release and "workflow_dispatch" in release
+
+
+def test_prior_art_describes_other_tools_without_listing_their_gaps():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    prior_art = readme.split("\n## Prior art\n", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(prior_art.split())
+    for phrase in ("does not", "does nothing", "emits no", "lists no", "list no", "rather than"):
+        assert phrase not in flat, phrase
+    assert "This plugin turns the supplied return value-sets" in flat
+
+
+#: Names of tooling that is not published; shipped text must describe the input generically.
+_UNPUBLISHED_TOOLING = ("bn_resolve_dispatch", "bn_possible_values", "bn_sinks", "bn_guards", "deep verb",
+                        "deep-verb", "research workflow")
+
+
+def test_shipped_text_names_no_unpublished_tooling():
+    shipped = [ROOT / "README.md", ROOT / "plugin.json"]
+    shipped += sorted((ROOT / "rpc_callback_triviality").rglob("*.py"))
+    for path in shipped:
+        text = path.read_text(encoding="utf-8").lower()
+        for name in _UNPUBLISHED_TOOLING:
+            assert name not in text, f"{path.name}: {name}"
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "[bn-orchestrator-mcp](https://github.com/y637F9QQ2x/bn-orchestrator-mcp)" in readme
+
+
+def test_longdescription_possessives_are_intact():
+    long_description = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["longdescription"]
+    assert "the plugin own " not in long_description
+    assert "the plugin's own ParseError" in long_description
+
+
+def test_limitations_do_not_promise_a_note_for_unresolved_sites():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    limitations = " ".join(readme.split("\n## Limitations\n", 1)[1].split("\n## ", 1)[0].split())
+    assert "`attribute-blind`, never silently assumed to allow" in limitations
+    assert "with a note, never silently" not in limitations
+
+
+def test_perf_variable_gates_a_real_timing_check():
+    # The README documents RPC_CALLBACK_TRIVIALITY_PERF as gating wall-clock budgets: at least one
+    # test must branch on it in code (not only mention it inside a string literal).
+    import ast
+
+    gated = False
+    for path in sorted((ROOT / "tests").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.If) and any(isinstance(n, ast.Constant) and n.value == "RPC_CALLBACK_TRIVIALITY_PERF"
+                                                for n in ast.walk(node.test)):
+                gated = gated or any(isinstance(n, ast.Assert) for child in node.body for n in ast.walk(child))
+    assert gated

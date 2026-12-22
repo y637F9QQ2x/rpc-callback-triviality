@@ -198,3 +198,31 @@ def test_classify_rejects_bad_top_level():
 def test_classify_too_many_registrations():
     with pytest.raises(ParseError, match="too many registrations"):
         classify({"registrations": [NO_CALLBACK_REG] * (MAX_REGISTRATIONS + 1)})
+
+
+def test_runtime_locality_and_transport_checks_are_real_checks():
+    # A callback that authorizes on I_RpcBindingIsClientLocal / I_RpcBindingInqTransportType and
+    # branches on the result does consult the caller; it must not be reported attribute-blind.
+    for callee, operand in (("I_RpcBindingIsClientLocal", "isClientLocal"),
+                            ("I_RpcBindingInqTransportType", "transportType"),
+                            ("RpcGetAuthorizationContextForClient", "status"),
+                            ("I_RpcBindingInqClientTokenAttributes", "status")):
+        verdict = classify({"callback_address": 0x1000,
+                            "callback": {"returns": [{"values": [0]}, {"values": [5]}],
+                                         "callees": [callee],
+                                         "branches": [{"operand": operand, "relation": "=="}]}})[0]
+        assert verdict.verdict == "real-check", callee
+        assert verdict.reads_attributes, callee
+    branch_only = classify({"callback_address": 0x1000,
+                            "callback": {"returns": [{"values": [0]}, {"values": [5]}], "callees": [],
+                                         "branches": [{"operand": "transportType", "relation": "=="}]}})[0]
+    assert branch_only.verdict == "real-check"
+    assert [b.category for b in branch_only.authorization_branches] == ["protseq"]
+
+
+def test_acronym_operands_are_authorization_branches():
+    for operand in ("RPCProcNum", "ClientSIDValue"):
+        verdict = classify({"callback_address": 0x1000,
+                            "callback": {"returns": [{"values": [0]}, {"values": [5]}], "callees": [],
+                                         "branches": [{"operand": operand, "relation": "=="}]}})[0]
+        assert verdict.verdict == "real-check", operand

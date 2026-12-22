@@ -126,7 +126,7 @@ class Registration:
     """One interface registration and the facts about its security callback.
 
     ``has_callback`` is False when no security callback was registered.  The body
-    facts (``returns``, ``attribute_reads``, ``branches``) are the deep-verb output
+    facts (``returns``, ``attribute_reads``, ``branches``) are the extracted facts
     for the resolved callback function; they are empty when there is no callback.
     """
 

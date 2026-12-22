@@ -1,7 +1,7 @@
 """Detect reads of call attributes / the auth client, and classify branch operands.
 
 Two concerns the classifier needs, both over facts the caller supplies (the callee
-inventory and the branch/guard facts from the deep verbs run on the callback body):
+inventory and the branch/guard facts extracted from the callback body):
 
 * Does the callback read any call attribute or auth client?  A callback that never
   reaches ``RpcServerInqCallAttributes`` and never touches ``RPC_CALL_ATTRIBUTES`` /
@@ -47,6 +47,10 @@ _ATTRIBUTE_CALLEE_MARKERS = (
     ("inqsecuritycontext", "security_context"),
     ("inqwireid", "wire_identity"),
     ("impersonateclient", "impersonate"),
+    ("isclientlocal", "client_local"),
+    ("inqtransporttype", "transport_type"),
+    ("getauthorizationcontextforclient", "authz_context"),
+    ("inqclienttokenattributes", "token_attributes"),
 )
 
 #: Normalized substrings of the RPC_CALL_ATTRIBUTES struct / its typedef, for explicit reads.
@@ -134,21 +138,33 @@ _SID_WHOLE = frozenset(("sid", "clientsid", "usersid", "ownersid"))
 _PROTSEQ_WHOLE = frozenset(("protseq", "protocolsequence", "protseqstring"))
 _PROT_LEAD = frozenset(("prot", "protocol"))
 _SEQ_TAIL = frozenset(("seq", "sequence"))
+#: A transport-type or client-is-local test restricts the caller by protocol sequence (ncalrpc).
+_TRANSPORT_WHOLE = frozenset(("transporttype", "clientlocal", "isclientlocal"))
+_TRANSPORT_LEAD = frozenset(("transport",))
+_TYPE_TAIL = frozenset(("type", "kind"))
+_CLIENT_LEAD = frozenset(("client",))
+_LOCAL_TAIL = frozenset(("local",))
 
 
 def _tokens(operand: str) -> List[str]:
-    """Split ``operand`` into lowercase words on non-alphanumeric, camelCase and digit breaks."""
+    """Split ``operand`` into lowercase words on non-alphanumeric, camelCase, acronym and digit breaks.
+
+    An uppercase run followed by a capitalized word splits before that word's capital
+    (``RPCProcNum`` -> ``rpc``, ``proc``, ``num``).
+    """
     tokens: List[str] = []
     current: List[str] = []
     prev = ""
-    for char in operand:
+    for position, char in enumerate(operand):
         if not char.isalnum():
             if current:
                 tokens.append("".join(current))
                 current = []
             prev = ""
             continue
-        if current and ((prev.islower() and char.isupper()) or (prev.isdigit() != char.isdigit())):
+        following = operand[position + 1:position + 2]
+        acronym_end = prev.isupper() and char.isupper() and following.islower()
+        if current and ((prev.islower() and char.isupper()) or (prev.isdigit() != char.isdigit()) or acronym_end):
             tokens.append("".join(current))
             current = []
         current.append(char.lower())
@@ -177,5 +193,8 @@ def classify_operand(operand: Any) -> str:
     if any(token in _SID_WHOLE for token in tokens):
         return "sid"
     if any(token in _PROTSEQ_WHOLE for token in tokens) or joined in _PROTSEQ_WHOLE or _adjacent(tokens, _PROT_LEAD, _SEQ_TAIL):
+        return "protseq"
+    if (any(token in _TRANSPORT_WHOLE for token in tokens) or joined in _TRANSPORT_WHOLE
+            or _adjacent(tokens, _TRANSPORT_LEAD, _TYPE_TAIL) or _adjacent(tokens, _CLIENT_LEAD, _LOCAL_TAIL)):
         return "protseq"
     return "other"

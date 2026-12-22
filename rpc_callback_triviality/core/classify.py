@@ -2,7 +2,7 @@
 
 :func:`classify` takes the supplied analysis data - one entry per interface
 registration, each with the interface identity, the resolved security-callback
-address, and the callback body facts (the deep-verb output: return-site value-sets,
+address, and the callback body facts (the extracted analysis: return-site value-sets,
 the callee inventory, explicit call-attribute reads, and branch/guard facts) - and
 returns one :class:`~.model.CallbackVerdict` per registration.
 
@@ -202,7 +202,7 @@ def classify_registration(reg: Registration) -> CallbackVerdict:
                       "no identity-based authorization is evident")
             notes.append("no return sites were supplied; the verdict rests on the absence of any call-attribute read")
         # This verdict rests on the ABSENCE of a call-attribute / auth-client read and of an authorization
-        # branch among the supplied facts.  Absence is also what an incomplete deep-verb extraction looks
+        # branch among the supplied facts.  Absence is also what an incomplete fact extraction looks
         # like (no callee inventory or branch facts handed in), so the caveat is attached to every
         # attribute-blind verdict, not only to the no-return-site case, to keep a partial extraction from
         # being read as a proven fail-open finding.

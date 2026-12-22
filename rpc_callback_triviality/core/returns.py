@@ -1,8 +1,8 @@
 """Value-set analysis over the return operands of a security callback.
 
 The caller supplies, for each return point of the callback, the value-set of the
-status the callback returns there (the research workflow's ``bn_possible_values``
-run on the return operand, or any tool that produces it).  This module normalizes
+status the callback returns there (a possible-value-set analysis of the return
+operand, or any tool that produces it).  This module normalizes
 those facts into :class:`~.model.ReturnSite` objects and summarizes them: whether
 the callback is known to return only ``RPC_S_OK`` on every path (the always-allow
 shape), and which sites deny or are unresolved.

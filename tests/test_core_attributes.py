@@ -118,3 +118,29 @@ def test_classify_operand_protseq():
 def test_classify_operand_other():
     for name in ("InterfaceId", "ClientPid", "", None, 5, "flags"):
         assert classify_operand(name) == "other", name
+
+
+def test_attribute_kind_runtime_identity_and_transport_checks():
+    # The RPC runtime calls a security callback uses to authorize on the caller's locality,
+    # transport or token are attribute reads, not attribute-blind bodies.
+    assert attribute_kind("I_RpcBindingIsClientLocal") == "client_local"
+    assert attribute_kind("I_RpcBindingInqTransportType") == "transport_type"
+    assert attribute_kind("RpcGetAuthorizationContextForClient") == "authz_context"
+    assert attribute_kind("I_RpcBindingInqClientTokenAttributes") == "token_attributes"
+
+
+def test_classify_operand_transport_and_client_local():
+    for name in ("transportType", "TransportType", "transport_type", "transporttype", "isClientLocal",
+                 "IsClientLocal", "client_local", "isclientlocal", "ClientLocal"):
+        assert classify_operand(name) == "protseq", name
+    for name in ("transport", "local", "LocalVar", "TypeIndex", "clientName"):
+        assert classify_operand(name) == "other", name
+
+
+def test_classify_operand_splits_an_acronym_run_from_the_next_word():
+    assert classify_operand("RPCProcNum") == "procnum"
+    assert classify_operand("ClientSIDValue") == "sid"
+    assert classify_operand("RPCAuthLevel") == "auth_level"
+    # An all-uppercase run and a trailing acronym stay intact.
+    assert classify_operand("PROCNUM") == "procnum"
+    assert classify_operand("ClientSID") == "sid"

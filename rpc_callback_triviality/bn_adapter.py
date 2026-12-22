@@ -6,8 +6,7 @@ data; the adapter only moves that data between Binary Ninja and the core: it rea
 JSON text the user supplies (a file or a typed string), parses it, runs the core and
 shows the report.  It never derives the analysis from raw bytes - the resolved callback
 address, the return-site value-sets, the callee inventory and the branch facts come from
-the research workflow's own deep verbs (``bn_resolve_dispatch`` / ``bn_possible_values`` /
-``bn_sinks`` / ``bn_guards``) and are handed in as structured data.
+a deeper analysis of the callback and are handed in as structured data.
 
 File reading is bounded (:data:`MAX_INPUT_BYTES`); malformed JSON and malformed analysis
 data surface as :class:`AdapterError` with a clear message.

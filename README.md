@@ -51,11 +51,11 @@ no network connections and collects no telemetry.
 The classification is a pure decision over supplied facts. The resolved callback address,
 the return-site value-sets, the callee inventory, the call-attribute reads and the branch
 facts are **supplied as structured data**; the plugin never derives them from raw bytes.
-In the autonomous research workflow they come from the deep verbs run on the security
-callback: `bn_resolve_dispatch` (the callback function from the registration argument),
-`bn_possible_values` (the value-set of each return operand), `bn_sinks` (the callee
-inventory) and `bn_guards` (the branch facts). The orchestrator wraps the same pure core
-as the `classify_callbacks(data)` tool.
+They can be produced by any analysis that resolves the callback from the registration
+argument and extracts its return value-sets, callees and branch conditions (for example
+with Binary Ninja's possible-value-set and MLIL APIs).
+[bn-orchestrator-mcp](https://github.com/y637F9QQ2x/bn-orchestrator-mcp) wraps the same pure
+core as its `rpc-callback-triviality.classify` tool.
 
 ## Installation
 
@@ -139,7 +139,8 @@ result = rpc_callback_triviality({"registrations": [
 result["verdicts"][0]["verdict"]   # "always-allow"
 ```
 
-The orchestrator exposes `rpc_callback_triviality` as the `classify_callbacks` tool. Malformed input
+[bn-orchestrator-mcp](https://github.com/y637F9QQ2x/bn-orchestrator-mcp) exposes
+`rpc_callback_triviality` as its `rpc-callback-triviality.classify` tool. Malformed input
 (a non-integer address, an unknown return status, a non-list of registrations, a count
 beyond the limit) raises `core.ParseError` (a `ValueError`) and nothing else.
 
@@ -147,11 +148,11 @@ beyond the limit) raises `core.ParseError` (a `ValueError`) and nothing else.
 
 - The plugin classifies the callback from supplied facts; it does not disassemble the
   security callback to extract the return value-sets, the callee inventory or the branch
-  facts itself. Those come from deeper analysis (the research workflow's deep verbs, or any
-  tool that produces them) and are handed in as structured data.
+  facts itself. Those come from deeper analysis (any tool that produces them) and are
+  handed in as structured data.
 - `always-allow` needs the return value-sets of every return site. If some sites are
   unresolved, the callback cannot be called always-allow; it is reported as `real-check` or
-  `attribute-blind` with a note, never silently assumed to allow.
+  `attribute-blind`, never silently assumed to allow.
 - `real-check` means the callback consults a call attribute or branches on an authorization
   operand; it does not prove the check is correct or sufficient, only that one is present.
 - A callback whose authorization is a table lookup or a helper call that this facts model
@@ -167,26 +168,21 @@ authors and maintainers.
   (Akamai, Ben Barnea, Ophir Harpaz and Stiv Kupchik, Apache-2.0) is the closest, and the
   published source of this bug class: its LSM CVE writeup documents the security callback
   that "always returns `RPC_S_OK`". Its IDA Hex-Rays security-callback analyzer records each
-  `if` condition on the `RPC_CALL_ATTRIBUTES` struct, and gates that deep analysis on whether
-  the callback reads `RPC_CALL_ATTRIBUTES` at all. The attribute-blind callback (one that
-  reads no attribute) is the input for which that gate does nothing; the published triage
-  filters list no trivial-callback filter. This plugin takes the derived step: it turns the
-  return value-sets and the attribute-read fact into an explicit three-class verdict and
-  names the deciding return sites.
+  `if` condition on the `RPC_CALL_ATTRIBUTES` struct of a callback that reads it.
 - [symrpc](https://github.com/mounir-khaled/symrpc) (Mounir Elgharabawy, Apache-2.0)
   symbolically executes the security callback to extract the valid clients and extra checks
   under a `possible_clients` field; an unrestricted `possible_clients` is the functional
-  analogue of the always-allow class. It emits no explicit class label, does not name the
-  deciding return sites, and is a standalone angr tool rather than a Binary Ninja plugin.
+  analogue of the always-allow class. It is built on angr.
 - [NtObjectManager / NtApiDotNet](https://github.com/googleprojectzero/sandbox-attacksurface-analysis-tools)
   (James Forshaw, Google Project Zero, Apache-2.0) reports per interface whether a security
-  callback is present, with full NDR decode; it does not analyze the callback body.
+  callback is present, with full NDR decode.
 - [rpv / rpv-ghidra](https://github.com/qtc-de/rpv-ghidra) (qtc-de, MIT) surfaces the
-  callback address and lets the analyst navigate to it; it does not audit the callback's
-  logic or emit a strength verdict.
+  callback address and lets the analyst navigate to it.
 - [RpcView](https://github.com/silverf0x/RpcView) (Jean-Marie Borello et al., GPL-3.0) is a
-  live interface explorer that lists interfaces, opnums, routines and the callback; it does
-  not classify callback authorization strength.
+  live interface explorer that lists interfaces, opnums, routines and the callback.
+
+This plugin turns the supplied return value-sets and attribute-read facts into a three-class
+verdict and names the deciding return sites.
 
 No code from these projects is used; this implementation follows the publicly documented
 behavior of the Windows RPC runtime security callback (the `RPC_IF_CALLBACK` and

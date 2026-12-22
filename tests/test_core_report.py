@@ -159,3 +159,19 @@ def test_report_uses_interface_name_then_index_for_heading():
     markdown = markdown_report(classify([by_interface, anonymous]), "t")
     assert "## Srvsvc: attribute-blind" in markdown
     assert "registration 1: attribute-blind" in markdown
+
+
+def test_only_findings_heading_keeps_the_input_index():
+    # With onlyFindings the anonymous registration must keep its input index (the position of its
+    # row in the exported verdicts list), not its position among the shown rows.
+    real = {"callback_address": 0x1, "callback": {"returns": [{"values": [0]}, {"values": [5]}],
+                                                  "callees": ["RpcServerInqCallAttributes"]}}
+    anonymous = {"callback_address": 0x2, "callback": {"returns": [{"values": [5]}], "callees": []}}
+    verdicts = classify([real, real, anonymous])
+    assert to_dict(verdicts)["verdicts"][2]["verdict"] == "attribute-blind"
+    markdown = markdown_report(verdicts, "t", only_findings=True)
+    assert "registration 2: attribute-blind" in markdown
+    assert "registration 0" not in markdown
+    plain = plaintext_report(verdicts, "t", only_findings=True)
+    assert "[attribute-blind] registration 2 (callback 0x2)" in plain
+    assert "registration 0" not in plain
