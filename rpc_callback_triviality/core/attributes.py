@@ -51,6 +51,13 @@ _ATTRIBUTE_CALLEE_MARKERS = (
     ("inqtransporttype", "transport_type"),
     ("getauthorizationcontextforclient", "authz_context"),
     ("inqclienttokenattributes", "token_attributes"),
+    # The caller's network address / protocol sequence: the binding of the current call turned into
+    # a string binding (to parse its protseq), or the connection addresses the runtime reports.
+    # RpcStringBindingParse alone parses any string, so it is deliberately not a marker.
+    ("inqremoteconnaddress", "remote_address"),
+    ("inqlocalconnaddress", "local_address"),
+    ("bindingserverfromclient", "server_binding"),
+    ("bindingtostringbinding", "string_binding"),
 )
 
 #: Normalized substrings of the RPC_CALL_ATTRIBUTES struct / its typedef, for explicit reads.

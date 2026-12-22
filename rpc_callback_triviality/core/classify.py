@@ -37,10 +37,10 @@ from .model import (
     CallbackVerdict,
     Registration,
 )
-from .returns import all_return_allow, normalize_returns
+from .returns import all_return_allow, all_return_deny, normalize_returns
 
-__all__ = ["MAX_BRANCHES", "MAX_FLAGS", "MAX_REGISTRATIONS", "classify", "classify_registration",
-           "parse_registration"]
+__all__ = ["FLAG_BITS", "MAX_BRANCHES", "MAX_FLAG_BITS", "MAX_FLAGS", "MAX_REGISTRATIONS", "classify",
+           "classify_registration", "flags_from_bitmask", "parse_registration"]
 
 #: Most registrations classified in one call, and most branch facts per callback body.
 MAX_REGISTRATIONS = 1 << 16
@@ -48,6 +48,21 @@ MAX_BRANCHES = 1 << 16
 #: Most interface flags accepted on one registration; a larger list is rejected rather than processed
 #: (every other caller-supplied list in the core is capped, so this one is too).
 MAX_FLAGS = 1 << 16
+#: Widest integer ``flags`` bit word accepted (the ``Flags`` argument of ``RpcServerRegisterIf2/Ex/3`` is
+#: an unsigned 32-bit int; 64 bits is a generous ceiling).  A wider integer is a malformed fact.
+MAX_FLAG_BITS = 64
+#: ``RPC_IF_*`` interface registration flags (rpcdce.h), in bit order.
+FLAG_BITS = (
+    ("RPC_IF_AUTOLISTEN", 0x0001),
+    ("RPC_IF_OLE", 0x0002),
+    ("RPC_IF_ALLOW_UNKNOWN_AUTHORITY", 0x0004),
+    ("RPC_IF_ALLOW_SECURE_ONLY", 0x0008),
+    ("RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH", 0x0010),
+    ("RPC_IF_ALLOW_LOCAL_ONLY", 0x0020),
+    ("RPC_IF_SEC_NO_CACHE", 0x0040),
+    ("RPC_IF_SEC_CACHE_PER_PROC", 0x0080),
+    ("RPC_IF_ASYNC_CALLBACK", 0x0100),
+)
 
 
 def _opt_str(value: Any, field: str) -> Optional[str]:
@@ -66,11 +81,35 @@ def _opt_int(value: Any, field: str) -> Optional[int]:
     return value
 
 
+def flags_from_bitmask(value: int) -> Tuple[str, ...]:
+    """The ``RPC_IF_*`` names set in the bit word ``value``, in bit order.
+
+    Bits with no known name are kept as one hexadecimal entry (``"0x200"``) rather than dropped.
+    ``value`` must be a non-negative integer of at most :data:`MAX_FLAG_BITS` bits.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ParseError(f"a flags bit word must be an integer, got {type(value).__name__}", "flags")
+    if value < 0:
+        raise ParseError("a flags bit word must not be negative", "flags")
+    if value.bit_length() > MAX_FLAG_BITS:
+        raise ParseError(f"the flags bit word is too wide ({value.bit_length()} bits); the limit is "
+                         f"{MAX_FLAG_BITS} bits", "flags")
+    names = [name for name, bit in FLAG_BITS if value & bit]
+    unknown = value
+    for _name, bit in FLAG_BITS:
+        unknown &= ~bit
+    if unknown:
+        names.append(f"{unknown:#x}")
+    return tuple(names)
+
+
 def _flags(raw: Any) -> Tuple[str, ...]:
     if raw is None:
         return ()
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return flags_from_bitmask(raw)
     if not isinstance(raw, (list, tuple)):
-        raise ParseError("flags must be a list", "flags")
+        raise ParseError("flags must be a list of names or an integer bit word", "flags")
     if len(raw) > MAX_FLAGS:
         raise ParseError(f"too many flags ({len(raw)}); the limit is {MAX_FLAGS}", "flags")
     out: List[str] = []
@@ -118,6 +157,7 @@ def parse_registration(obj: Any, index: int = 0) -> Registration:
     callback_address = _opt_int(obj.get("callback_address"), f"{field}.callback_address")
     callback_name = _opt_str(obj.get("callback_name"), f"{field}.callback_name")
     flags = _flags(obj.get("flags"))
+    flags_given = obj.get("flags") is not None
     body = obj.get("callback")
     if body is not None and not isinstance(body, dict):
         raise ParseError(f"callback must be an object, got {type(body).__name__}", f"{field}.callback")
@@ -140,6 +180,7 @@ def parse_registration(obj: Any, index: int = 0) -> Registration:
         returns=returns,
         attribute_reads=reads,
         branches=branches,
+        flags_given=flags_given,
     )
 
 
@@ -169,6 +210,7 @@ def classify_registration(reg: Registration) -> CallbackVerdict:
         )
 
     non_allow = tuple(site for site in reg.returns if not site.is_allow)
+    cache_sensitive: Optional[bool] = False
 
     if all_allow:
         verdict = ALWAYS_ALLOW
@@ -179,6 +221,7 @@ def classify_registration(reg: Registration) -> CallbackVerdict:
             notes.append("the body reads a call attribute but still returns RPC_S_OK on every path")
     elif reads_attributes or auth_branches:
         verdict = REAL_CHECK
+        cache_sensitive = _cache_sensitivity(reg, auth_branches, notes)
         deciding = non_allow
         parts: List[str] = []
         if reads_attributes:
@@ -201,6 +244,10 @@ def classify_registration(reg: Registration) -> CallbackVerdict:
             reason = ("the callback reads no call attribute or auth client, and no return sites were supplied; "
                       "no identity-based authorization is evident")
             notes.append("no return sites were supplied; the verdict rests on the absence of any call-attribute read")
+        if all_return_deny(reg.returns):
+            notes.append("every return site is known to return a non-RPC_S_OK status, so the callback denies every "
+                         "caller (fail-closed); it is listed as attribute-blind because it consults nothing about "
+                         "the caller, not because it lets callers in")
         # This verdict rests on the ABSENCE of a call-attribute / auth-client read and of an authorization
         # branch among the supplied facts.  Absence is also what an incomplete fact extraction looks
         # like (no callee inventory or branch facts handed in), so the caveat is attached to every
@@ -219,7 +266,39 @@ def classify_registration(reg: Registration) -> CallbackVerdict:
         authorization_branches=auth_branches,
         reason=reason,
         notes=tuple(notes),
+        cache_sensitive=cache_sensitive,
     )
+
+
+def _opnum_dependent(reg: Registration, auth_branches: Sequence[Branch]) -> bool:
+    """Whether the decision rests on the opnum: a ``procnum`` branch, or an attribute read named like the opnum."""
+    if any(branch.category == "procnum" for branch in auth_branches):
+        return True
+    return any(classify_operand(read.name) == "procnum" for read in reg.attribute_reads)
+
+
+def _cache_sensitivity(reg: Registration, auth_branches: Sequence[Branch], notes: List[str]) -> Optional[bool]:
+    """Whether the runtime's security-callback cache can reuse an opnum-dependent decision.
+
+    The RPC runtime caches a successful security-callback result per security context unless
+    ``RPC_IF_SEC_NO_CACHE`` is set; with ``RPC_IF_SEC_CACHE_PER_PROC`` the cache is per procedure.
+    A decision that depends on the opnum is therefore reusable for other opnums only when neither
+    flag is set.  Returns True (reusable, a note is added), False (not opnum-dependent, or a flag
+    prevents reuse) or None (opnum-dependent but no flags were supplied; a note says so).
+    """
+    if not _opnum_dependent(reg, auth_branches):
+        return False
+    if not reg.flags_known:
+        notes.append("the decision depends on the opnum, but no registration flags were supplied, so whether the "
+                     "runtime's security-callback cache (RPC_IF_SEC_NO_CACHE / RPC_IF_SEC_CACHE_PER_PROC) lets an "
+                     "allow decision for one opnum be reused for another could not be assessed")
+        return None
+    if reg.sec_no_cache or reg.sec_cache_per_proc:
+        return False
+    notes.append("the decision depends on the opnum and neither RPC_IF_SEC_NO_CACHE nor RPC_IF_SEC_CACHE_PER_PROC is "
+                 "set: the RPC runtime caches a successful security-callback result per security context, so an "
+                 "allow decision for one opnum can be reused for other opnums on the same connection")
+    return True
 
 
 def _registration_entries(data: Any) -> Sequence[Any]:

@@ -7,8 +7,10 @@ those facts into :class:`~.model.ReturnSite` objects and summarizes them: whethe
 the callback is known to return only ``RPC_S_OK`` on every path (the always-allow
 shape), and which sites deny or are unresolved.
 
-A return value may be given as an integer status or as the string ``"RPC_S_OK"``
-(normalized to ``0``).  The module is pure: no I/O, no shared state; it raises only
+A return value may be given as an integer status, a numeric string (``"5"``,
+``"0x80070005"``), the string ``"RPC_S_OK"`` (normalized to ``0``) or one of the
+common deny status names in :data:`STATUS_NAMES` (``"RPC_S_ACCESS_DENIED"`` and so
+on).  The module is pure: no I/O, no shared state; it raises only
 :class:`~.errors.ParseError` on malformed facts.
 """
 
@@ -23,7 +25,9 @@ __all__ = [
     "MAX_RETURNS",
     "MAX_STATUS_BITS",
     "MAX_VALUES",
+    "STATUS_NAMES",
     "all_return_allow",
+    "all_return_deny",
     "normalize_return_site",
     "normalize_returns",
 ]
@@ -40,6 +44,19 @@ MAX_VALUES = 1 << 12
 MAX_STATUS_BITS = 64
 
 _OK_ALIASES = ("rpc_s_ok", "s_ok", "ok", "0")
+
+#: Common deny status names (normalized like the ``RPC_S_OK`` aliases: lowercase, spaces removed,
+#: ``-`` read as ``_``) mapped to their numeric values (winerror.h / ntstatus.h).  A disassembler
+#: that shows constants by their enumeration name emits exactly these; any other name is still an
+#: unknown status.
+STATUS_NAMES = (
+    ("rpc_s_access_denied", 5),
+    ("error_access_denied", 5),
+    ("e_accessdenied", 0x80070005),
+    ("rpc_s_binding_has_no_auth", 1746),
+    ("rpc_s_cannot_support", 1764),
+    ("status_access_denied", 0xC0000022),
+)
 
 
 def _bounded_status(value: int, field: str) -> int:
@@ -68,12 +85,15 @@ def _status_int(value: Any, field: str) -> int:
         alias = stripped.lower().replace(" ", "").replace("-", "_")
         if alias in _OK_ALIASES:
             return RPC_S_OK
+        for name, number in STATUS_NAMES:
+            if alias == name:
+                return number
         try:
             parsed = int(stripped, 0)
         except ValueError:
             raise ParseError(f"unknown return status {value!r}", field) from None
         return _bounded_status(parsed, field)
-    raise ParseError(f"return value must be an integer or 'RPC_S_OK', got {type(value).__name__}", field)
+    raise ParseError(f"return value must be an integer or a status name, got {type(value).__name__}", field)
 
 
 def _parse_values(raw: Any, field: str) -> Tuple[Tuple[int, ...], bool]:
@@ -135,6 +155,15 @@ def normalize_returns(raw: Any) -> Tuple[ReturnSite, ...]:
 def all_return_allow(sites: Sequence[ReturnSite]) -> bool:
     """Whether there is at least one return site and every one returns only ``RPC_S_OK``."""
     return bool(sites) and all(site.is_allow for site in sites)
+
+
+def all_return_deny(sites: Sequence[ReturnSite]) -> bool:
+    """Whether there is at least one return site and every one is resolved to non-``RPC_S_OK`` values only.
+
+    Such a callback denies every caller (fail-closed).  This is stricter than
+    :attr:`~.model.ReturnSite.is_deny`, which holds when a site denies on SOME path.
+    """
+    return bool(sites) and all(site.only_denies for site in sites)
 
 
 def _opt_int(value: Any, field: str) -> Optional[int]:

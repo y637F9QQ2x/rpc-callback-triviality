@@ -77,9 +77,19 @@ list).
 | `Plugins > RPC Security-Callback Triviality Verdict > Classify Callbacks from Text...` | Classifies JSON analysis data typed or pasted in. |
 | `Plugins > RPC Security-Callback Triviality Verdict > Classify File and Export Result...` | Classifies JSON analysis data and writes the full result (every verdict row, the deciding sites and the per-class counts) to a JSON file. |
 
-The report gives the per-class counts and, for each registration, the verdict, whether a
-call attribute is read, the deciding return sites, the authorization branches and the
-reason.
+The report gives the per-class counts and, for each registration, the verdict, the flags,
+whether a call attribute is read and which reads were found (name and kind), the deciding
+return sites with the status values each one returns, the authorization branches, the
+reason and the notes. Each list shows at most 32 entries and then says how many more
+there are; the exported result always contains every entry.
+
+`Classify Callbacks from Text...` asks for the data in a multi-line text field, so
+pretty-printed JSON can be pasted as it is. Without a UI (headless Binary Ninja) it uses
+a single-line prompt.
+
+`Classify File and Export Result...` asks for the output file before the classification
+starts. Cancelling the background task in the status bar stops it before anything is
+written.
 
 ### Analysis data
 
@@ -89,16 +99,50 @@ Each registration entry is an object:
 | --- | --- |
 | `interface`, `interface_name` | The interface UUID and name (optional, for labelling). |
 | `callback_address`, `callback_name` | The resolved security-callback address and name. A missing address with no `callback` body means no callback is registered. |
-| `flags` | The interface registration flags (for example `RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH`). |
+| `flags` | The interface registration flags: a list of names (for example `["RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH"]`), or the integer `Flags` argument of `RpcServerRegisterIf2` / `RpcServerRegisterIfEx` / `RpcServerRegisterIf3` (for example `16`), which is decoded into the `RPC_IF_*` names (bits without a name are kept as one hexadecimal entry such as `"0x200"`). Leave it out when the flags are unknown; `[]` or `0` means no flag is set. |
 | `callback` | The callback body facts: `returns`, `callees`, `attribute_reads`, `branches`. |
 
-Each return site is `{"address": int, "values": [int or "RPC_S_OK"], "resolved": bool}`;
-a missing or empty value-set, or `resolved: false`, marks an unresolved site that cannot
-be claimed to return `RPC_S_OK`. Each branch is `{"address": int, "operand": str,
-"relation": str}`; the operand is categorized as `procnum`, `auth_level`, `sid`, `protseq`
-or `other`, and the first four count as a real authorization check. A callee named like
-`RpcServerInqCallAttributes`, `RpcBindingInqAuthClient` or `RpcImpersonateClient` counts
-as a call-attribute read.
+Each return site is `{"address": int, "values": [status, ...], "resolved": bool}`. A
+single status may be given as `value` instead of `values`, and `values` may also be a
+single status rather than a list. A status is an integer, a numeric string read with
+Python's `int(text, 0)` (`"5"`, `"0x80070005"`), one of the `RPC_S_OK` spellings
+(`RPC_S_OK`, `S_OK`, `ok`, `0`, compared without regard to case, with `-` read as `_`),
+or one of the deny status names `RPC_S_ACCESS_DENIED` (5), `ERROR_ACCESS_DENIED` (5),
+`E_ACCESSDENIED` (0x80070005), `RPC_S_BINDING_HAS_NO_AUTH` (1746), `RPC_S_CANNOT_SUPPORT`
+(1764) and `STATUS_ACCESS_DENIED` (0xC0000022); any other name is an error. A missing or
+empty value-set, or `resolved: false`, marks an unresolved site that cannot be claimed to
+return `RPC_S_OK`.
+
+Each branch is `{"address": int, "operand": str, "relation": str, "category": str}`. The
+operand is categorized as `procnum`, `auth_level`, `sid`, `protseq` or `other`, and the
+first four count as a real authorization check. A non-empty `category` overrides that
+categorization (for example when the extractor already knows what the branch tests).
+
+A callee named like `RpcServerInqCallAttributes`, `RpcBindingInqAuthClient`,
+`RpcImpersonateClient`, `I_RpcBindingIsClientLocal`, `I_RpcBindingInqTransportType`,
+`I_RpcServerInqRemoteConnAddress`, `I_RpcServerInqLocalConnAddress`,
+`RpcBindingServerFromClient` or `RpcBindingToStringBinding` counts as a call-attribute
+read (`RpcStringBindingParse` alone does not, because it parses any string). Each
+`attribute_reads` entry is either a string (a callee or field name) or
+`{"name": str, "address": int, "kind": str}`, for a struct-field read that is not a call.
+
+The decision is made in this order: when every return site is known to return only
+`RPC_S_OK` the verdict is `always-allow`, even if a call attribute is read; otherwise a
+call-attribute read or an authorization branch makes it `real-check`; otherwise it is
+`attribute-blind`.
+
+Two notes qualify a verdict without changing it:
+
+- An `attribute-blind` callback whose every return site is known to return a
+  non-`RPC_S_OK` status denies every caller (fail-closed). It stays `attribute-blind`,
+  but the row says so (`all_returns_deny` is true).
+- A `real-check` that depends on the opnum (a `procnum` branch, or an attribute read named
+  like the opnum) can be weakened by the RPC runtime's security-callback cache: a
+  successful callback result is cached per security context, so an allow decision for one
+  opnum can be reused for other opnums on the same connection unless
+  `RPC_IF_SEC_NO_CACHE` is set (or `RPC_IF_SEC_CACHE_PER_PROC` makes the cache per
+  procedure). Such a row is noted and gets `cache_sensitive: true`; when no `flags` were
+  supplied it gets `cache_sensitive: null` and a note that the cache could not be assessed.
 
 ### Result
 
@@ -107,8 +151,9 @@ registration:
 
 - `registration_count`, `counts` (per class), `trivial_count` (always-allow plus attribute-blind).
 - `verdicts`: for each registration, `verdict`, `is_trivial`, `reads_attributes`,
-  `all_returns_allow`, `return_count`, `deciding_returns`, `attribute_reads`,
-  `authorization_branches`, `reason` and `notes`.
+  `all_returns_allow`, `all_returns_deny`, `cache_sensitive` (true, false or null, see
+  above), `flags` (always a list of names), `return_count`, `deciding_returns`,
+  `attribute_reads`, `authorization_branches`, `reason` and `notes`.
 
 ## Settings
 

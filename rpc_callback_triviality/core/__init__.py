@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 from .attributes import MAX_ATTRIBUTE_READS, MAX_CALLEES, attribute_kind, attribute_reads, classify_operand
-from .classify import MAX_BRANCHES, MAX_REGISTRATIONS, classify, classify_registration, parse_registration
+from .classify import (
+    FLAG_BITS,
+    MAX_BRANCHES,
+    MAX_REGISTRATIONS,
+    classify,
+    classify_registration,
+    flags_from_bitmask,
+    parse_registration,
+)
 from .errors import ParseError, RpcCallbackError
 from .model import (
     ALWAYS_ALLOW,
@@ -28,7 +36,15 @@ from .report import (
     to_dict,
     verdict_to_dict,
 )
-from .returns import MAX_RETURNS, MAX_VALUES, all_return_allow, normalize_return_site, normalize_returns
+from .returns import (
+    MAX_RETURNS,
+    MAX_VALUES,
+    STATUS_NAMES,
+    all_return_allow,
+    all_return_deny,
+    normalize_return_site,
+    normalize_returns,
+)
 
 __all__ = [
     "ALWAYS_ALLOW",
@@ -39,6 +55,7 @@ __all__ = [
     "CLASSES",
     "CallbackVerdict",
     "DISPLAY_LIMIT",
+    "FLAG_BITS",
     "MAX_ATTRIBUTE_READS",
     "MAX_BRANCHES",
     "MAX_CALLEES",
@@ -53,12 +70,15 @@ __all__ = [
     "ReturnSite",
     "RpcCallbackError",
     "SEVERITY_ORDER",
+    "STATUS_NAMES",
     "all_return_allow",
+    "all_return_deny",
     "attribute_kind",
     "attribute_reads",
     "classify",
     "classify_operand",
     "classify_registration",
+    "flags_from_bitmask",
     "markdown_report",
     "normalize_return_site",
     "normalize_returns",

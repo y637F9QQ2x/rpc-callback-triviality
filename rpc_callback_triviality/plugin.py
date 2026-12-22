@@ -197,22 +197,32 @@ class _ClassifyTask(bn.BackgroundTaskThread):
 
 
 class _ExportTask(_ClassifyTask):
-    """Classify analysis-data text and write the full result to a JSON file chosen by the user."""
+    """Classify analysis-data text and write the full result to the JSON file ``out``.
 
-    def __init__(self, bv: Any, text: str, source: str) -> None:
+    The output path is asked for on the main thread before the task starts (a file dialog must
+    not be opened from a background thread); the task only classifies and writes, and it stops
+    without writing when it is cancelled.
+    """
+
+    def __init__(self, bv: Any, text: str, source: str, out: Optional[str] = None) -> None:
         super().__init__(bv, text, source)
+        self.out = out
         self.written: Optional[str] = None
+
+    def _cancelled(self) -> bool:
+        if bool(self.cancelled):
+            adapter.log("warn", f"{TITLE}: cancelled; nothing was written")
+            return True
+        return False
 
     def _run(self) -> None:
         verdicts = self._classify()
-        if verdicts is None:
+        if verdicts is None or not self.out or self._cancelled():
             return
         _, _, result = adapter.report_for(verdicts, TITLE)
-        out = bn.get_save_filename_input("Write the triviality result to", "*.json",
-                                         adapter.saved_filename(self.bv) or "result.json")
-        if not out:
+        if self._cancelled():
             return
-        out = str(out)
+        out = str(self.out)
         self.progress = f"{TITLE}: writing the result"
         try:
             with open(out, "w", encoding="utf-8", newline="\n") as handle:
@@ -241,9 +251,26 @@ def classify_from_file(bv: Any) -> Optional[Tuple[CallbackVerdict, ...]]:
     return task.verdicts if task is not None else None
 
 
+_TEXT_PROMPT = "RPC callback analysis data (JSON)"
+
+
+def _ask_text() -> Any:
+    """Ask for the analysis data: a multi-line field with a UI, a single text line otherwise.
+
+    ``MultilineTextField`` is not supported on the command line, so without a UI (and on a
+    build without the form API) the single-line prompt is used.  ``None`` means cancelled.
+    """
+    if _ui() and hasattr(bn, "MultilineTextField") and callable(getattr(bn, "get_form_input", None)):
+        field = bn.MultilineTextField(_TEXT_PROMPT)
+        if not bn.get_form_input([field], TITLE):
+            return None
+        return field.result
+    return bn.get_text_line_input(_TEXT_PROMPT, TITLE)
+
+
 def classify_from_text(bv: Any) -> Optional[Tuple[CallbackVerdict, ...]]:
     """Command: paste JSON analysis data and classify it."""
-    text = bn.get_text_line_input("RPC callback analysis data (JSON)", TITLE)
+    text = _ask_text()
     if text is None:
         return None
     if isinstance(text, bytes):
@@ -265,7 +292,11 @@ def classify_file_and_export(bv: Any) -> Optional[str]:
     except adapter.AdapterError as exc:
         _message(f"{TITLE}: {exc}", error=True)
         return None
-    task = _launch(bv, _ExportTask(bv, text, "export"))
+    out = bn.get_save_filename_input("Write the triviality result to", "*.json",
+                                     adapter.saved_filename(bv) or "result.json")
+    if not out:
+        return None
+    task = _launch(bv, _ExportTask(bv, text, "export", str(out)))
     return task.written if task is not None else None
 
 

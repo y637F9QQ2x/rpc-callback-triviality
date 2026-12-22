@@ -63,6 +63,8 @@ def verdict_to_dict(verdict: CallbackVerdict) -> Dict[str, Any]:
         "is_trivial": verdict.is_trivial,
         "reads_attributes": verdict.reads_attributes,
         "all_returns_allow": verdict.all_returns_allow,
+        "all_returns_deny": verdict.all_returns_deny,
+        "cache_sensitive": verdict.cache_sensitive,
         "return_count": len(reg.returns),
         "deciding_return_count": len(verdict.deciding_returns),
         "deciding_returns": [_return_dict(site) for site in verdict.deciding_returns],
@@ -116,20 +118,40 @@ def _name(reg_name: Optional[str], reg_iface: Optional[str], index: int) -> str:
     return f"registration {index}"
 
 
-def _returns_line(sites: Sequence[ReturnSite]) -> str:
-    shown = [_addr(site.address) for site in sites[:DISPLAY_LIMIT]]
-    text = ", ".join(shown) if shown else "(none given)"
-    if len(sites) > DISPLAY_LIMIT:
-        text += f", and at least {len(sites) - DISPLAY_LIMIT} more (of {len(sites)})"
+def _capped(items: Sequence[Any], render: Any, empty: str, sep: str = ", ") -> str:
+    """``items`` rendered and joined, at most :data:`DISPLAY_LIMIT` of them, saying how many more there are."""
+    shown = [render(item) for item in items[:DISPLAY_LIMIT]]
+    text = sep.join(shown) if shown else empty
+    if len(items) > DISPLAY_LIMIT:
+        text += f", and at least {len(items) - DISPLAY_LIMIT} more (of {len(items)})"
     return text
+
+
+def _status(value: int) -> str:
+    """A status value as a reader expects it: small codes in decimal, HRESULT/NTSTATUS-sized ones in hex."""
+    return str(value) if -0x10000 < value < 0x10000 else f"{value:#x}"
+
+
+def _site(site: ReturnSite) -> str:
+    if site.is_unresolved:
+        return f"{_addr(site.address)} returns an unresolved value"
+    return f"{_addr(site.address)} returns {_capped(site.values, _status, '', ' or ')}"
+
+
+def _returns_line(sites: Sequence[ReturnSite]) -> str:
+    return _capped(sites, _site, "(none given)")
 
 
 def _branches_line(branches: Sequence[Branch]) -> str:
-    shown = [f"{branch.category}@{_addr(branch.address)}" for branch in branches[:DISPLAY_LIMIT]]
-    text = ", ".join(shown) if shown else "(none)"
-    if len(branches) > DISPLAY_LIMIT:
-        text += f", and at least {len(branches) - DISPLAY_LIMIT} more (of {len(branches)})"
-    return text
+    return _capped(branches, lambda branch: f"{branch.category}@{_addr(branch.address)}", "(none)")
+
+
+def _reads_line(reads: Sequence[AttributeRead]) -> str:
+    return _capped(reads, lambda read: f"{read.name} ({read.kind})", "(none)")
+
+
+def _flags_line(reg: Any) -> str:
+    return _capped(reg.flags, str, "(none set)" if reg.flags_known else "(not given)")
 
 
 def markdown_report(verdicts: Sequence[CallbackVerdict], title: str, only_findings: bool = False) -> str:
@@ -160,7 +182,11 @@ def markdown_report(verdicts: Sequence[CallbackVerdict], title: str, only_findin
             lines.append(f"- Interface: {_escape(reg.interface)}")
         lines.append(f"- Callback: {_addr(reg.callback_address)}"
                      + (f" ({_escape(reg.callback_name)})" if reg.callback_name else ""))
+        lines.append(f"- Flags: {_escape(_flags_line(reg))}")
         lines.append(f"- Reads call attributes: {'yes' if verdict.reads_attributes else 'no'}")
+        if reg.attribute_reads:
+            lines.append(f"- Call-attribute reads ({len(reg.attribute_reads)}): "
+                         f"{_escape(_reads_line(reg.attribute_reads))}")
         lines.append(f"- Deciding return sites ({len(verdict.deciding_returns)}): "
                      f"{_escape(_returns_line(verdict.deciding_returns))}")
         lines.append(f"- Authorization branches ({len(verdict.authorization_branches)}): "
@@ -190,7 +216,10 @@ def plaintext_report(verdicts: Sequence[CallbackVerdict], title: str, only_findi
         reg = verdict.registration
         heading = _name(reg.callback_name, reg.interface_name, index)
         lines.append(f"[{verdict.verdict}] {heading} (callback {_addr(reg.callback_address)})")
+        lines.append(f"  flags: {_flags_line(reg)}")
         lines.append(f"  reads call attributes: {'yes' if verdict.reads_attributes else 'no'}")
+        if reg.attribute_reads:
+            lines.append(f"  call-attribute reads ({len(reg.attribute_reads)}): {_reads_line(reg.attribute_reads)}")
         lines.append(f"  deciding return sites ({len(verdict.deciding_returns)}): "
                      f"{_returns_line(verdict.deciding_returns)}")
         lines.append(f"  authorization branches ({len(verdict.authorization_branches)}): "

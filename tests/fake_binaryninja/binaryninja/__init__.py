@@ -361,6 +361,30 @@ def get_text_line_input(prompt: str, title: str) -> Optional[str]:
     return _answer("get_text_line_input", (prompt, title))
 
 
+class MultilineTextField:
+    """A multi-line text form field; the answer is stored in ``result`` like the real field."""
+
+    def __init__(self, prompt: str, default: Optional[str] = None) -> None:
+        self.prompt = prompt
+        self.default = default
+        self.result: Optional[str] = None
+
+
+def get_form_input(fields: List[Any], title: str) -> bool:
+    """Script the answer with ``queue_response("get_form_input", {prompt: value})``.
+
+    A falsy answer (or none queued) cancels the form, like closing the dialog; otherwise each
+    ``MultilineTextField`` gets its prompt's value (its default when the prompt is absent).
+    """
+    answer = _answer("get_form_input", (title, [getattr(field, "prompt", field) for field in fields]))
+    if not answer:
+        return False
+    for field in fields:
+        if isinstance(field, MultilineTextField):
+            field.result = answer.get(field.prompt, field.default if field.default is not None else "")
+    return True
+
+
 def get_choice_input(prompt: str, title: str, choices: List[str]) -> Optional[int]:
     return _answer("get_choice_input", (prompt, title, list(choices)))
 

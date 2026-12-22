@@ -89,6 +89,11 @@ class ReturnSite:
         """Whether this site is known to return a non-``RPC_S_OK`` status on some path."""
         return self.resolved and bool(self.values) and any(v != RPC_S_OK for v in self.values)
 
+    @property
+    def only_denies(self) -> bool:
+        """Whether this site is known to return a non-``RPC_S_OK`` status on EVERY path."""
+        return self.resolved and bool(self.values) and all(v != RPC_S_OK for v in self.values)
+
 
 @dataclass(frozen=True)
 class AttributeRead:
@@ -128,6 +133,9 @@ class Registration:
     ``has_callback`` is False when no security callback was registered.  The body
     facts (``returns``, ``attribute_reads``, ``branches``) are the extracted facts
     for the resolved callback function; they are empty when there is no callback.
+    ``flags_given`` says whether the registration flags were supplied at all (an empty
+    ``flags`` tuple then means "no flag set"); ``None`` (the default) reads a non-empty
+    ``flags`` tuple as supplied and an empty one as not supplied.
     """
 
     interface: Optional[str]
@@ -139,16 +147,38 @@ class Registration:
     returns: Tuple[ReturnSite, ...]
     attribute_reads: Tuple[AttributeRead, ...]
     branches: Tuple[Branch, ...]
+    flags_given: Optional[bool] = None
 
     @property
     def allow_callbacks_with_no_auth(self) -> bool:
         """Whether the registration carries ``RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH``."""
         return any("allow_callbacks_with_no_auth" in _flag_token(f) for f in self.flags)
 
+    @property
+    def flags_known(self) -> bool:
+        """Whether the registration flags were supplied, so an absent flag means "not set"."""
+        return bool(self.flags) if self.flags_given is None else self.flags_given
+
+    @property
+    def sec_no_cache(self) -> bool:
+        """Whether the registration carries ``RPC_IF_SEC_NO_CACHE``."""
+        return any("sec_no_cache" in _flag_token(f) for f in self.flags)
+
+    @property
+    def sec_cache_per_proc(self) -> bool:
+        """Whether the registration carries ``RPC_IF_SEC_CACHE_PER_PROC``."""
+        return any("sec_cache_per_proc" in _flag_token(f) for f in self.flags)
+
 
 @dataclass(frozen=True)
 class CallbackVerdict:
-    """The strength verdict for one registration, with the deciding evidence named."""
+    """The strength verdict for one registration, with the deciding evidence named.
+
+    ``cache_sensitive`` is True when the decision depends on the opnum while the runtime's
+    security-callback cache is shared across procedures (neither ``RPC_IF_SEC_NO_CACHE`` nor
+    ``RPC_IF_SEC_CACHE_PER_PROC`` is set), ``None`` when the decision depends on the opnum but
+    no flags were supplied to tell, and False otherwise.
+    """
 
     registration: Registration
     verdict: str
@@ -158,6 +188,13 @@ class CallbackVerdict:
     authorization_branches: Tuple[Branch, ...]
     reason: str
     notes: Tuple[str, ...]
+    cache_sensitive: Optional[bool] = False
+
+    @property
+    def all_returns_deny(self) -> bool:
+        """Whether every return site is known to return only non-``RPC_S_OK`` statuses (fail-closed)."""
+        sites = self.registration.returns
+        return bool(sites) and all(site.only_denies for site in sites)
 
     @property
     def is_trivial(self) -> bool:
