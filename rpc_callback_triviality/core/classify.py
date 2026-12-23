@@ -116,7 +116,20 @@ def _flags(raw: Any) -> Tuple[str, ...]:
     for index, flag in enumerate(raw):
         if not isinstance(flag, str):
             raise ParseError(f"a flag must be a string, got {type(flag).__name__}", f"flags[{index}]")
-        out.append(flag)
+        # A numeric string ("0x40", "64") is a bit word written as text: decode it like the integer
+        # form, so the same bits are recognized whichever form the extraction used.
+        try:
+            word = int(flag.strip(), 0)
+        except ValueError:
+            names: Tuple[str, ...] = (flag,)
+        else:
+            try:
+                names = flags_from_bitmask(word)
+            except ParseError as exc:
+                raise ParseError(exc.reason, f"flags[{index}]") from None
+        for name in names:
+            if name not in out:
+                out.append(name)
     return tuple(out)
 
 
@@ -283,10 +296,14 @@ def _cache_sensitivity(reg: Registration, auth_branches: Sequence[Branch], notes
     The RPC runtime caches a successful security-callback result per security context unless
     ``RPC_IF_SEC_NO_CACHE`` is set; with ``RPC_IF_SEC_CACHE_PER_PROC`` the cache is per procedure.
     A decision that depends on the opnum is therefore reusable for other opnums only when neither
-    flag is set.  Returns True (reusable, a note is added), False (not opnum-dependent, or a flag
-    prevents reuse) or None (opnum-dependent but no flags were supplied; a note says so).
+    flag is set.  Returns True (reusable, a note is added), False (not opnum-dependent, every return
+    site denies so nothing is cached, or a flag prevents reuse) or None (opnum-dependent but no flags were supplied; a note says so).
     """
     if not _opnum_dependent(reg, auth_branches):
+        return False
+    if all_return_deny(reg.returns):
+        # The cache holds only a successful (RPC_S_OK) result; a callback that denies on every
+        # return site never produces one, so there is no allow decision to reuse.
         return False
     if not reg.flags_known:
         notes.append("the decision depends on the opnum, but no registration flags were supplied, so whether the "

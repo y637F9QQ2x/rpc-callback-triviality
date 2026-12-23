@@ -118,24 +118,42 @@ def _name(reg_name: Optional[str], reg_iface: Optional[str], index: int) -> str:
     return f"registration {index}"
 
 
-def _capped(items: Sequence[Any], render: Any, empty: str, sep: str = ", ") -> str:
-    """``items`` rendered and joined, at most :data:`DISPLAY_LIMIT` of them, saying how many more there are."""
+def _more_items(hidden: int, total: int) -> str:
+    return f", and at least {hidden} more (of {total})"
+
+
+def _more_values(hidden: int, total: int) -> str:
+    return f" (and at least {hidden} more values, of {total})"
+
+
+def _capped(items: Sequence[Any], render: Any, empty: str, sep: str = ", ", more: Any = _more_items) -> str:
+    """``items`` rendered and joined, at most :data:`DISPLAY_LIMIT` of them, saying how many more there are.
+
+    ``more(hidden, total)`` renders that overflow; a list nested inside another list's item passes
+    one that cannot be read as an overflow of the outer list.
+    """
     shown = [render(item) for item in items[:DISPLAY_LIMIT]]
     text = sep.join(shown) if shown else empty
     if len(items) > DISPLAY_LIMIT:
-        text += f", and at least {len(items) - DISPLAY_LIMIT} more (of {len(items)})"
+        text += more(len(items) - DISPLAY_LIMIT, len(items))
     return text
 
 
 def _status(value: int) -> str:
-    """A status value as a reader expects it: small codes in decimal, HRESULT/NTSTATUS-sized ones in hex."""
+    """A status value as a reader expects it: small codes in decimal, HRESULT/NTSTATUS-sized ones in hex.
+
+    A negative value in the signed 32-bit range is the same status read as a signed int (an
+    HRESULT or NTSTATUS with the high bit set), so it is shown in its unsigned 32-bit form.
+    """
+    if -0x80000000 <= value < -0x10000:
+        value &= 0xFFFFFFFF
     return str(value) if -0x10000 < value < 0x10000 else f"{value:#x}"
 
 
 def _site(site: ReturnSite) -> str:
     if site.is_unresolved:
         return f"{_addr(site.address)} returns an unresolved value"
-    return f"{_addr(site.address)} returns {_capped(site.values, _status, '', ' or ')}"
+    return f"{_addr(site.address)} returns {_capped(site.values, _status, '', ' or ', _more_values)}"
 
 
 def _returns_line(sites: Sequence[ReturnSite]) -> str:

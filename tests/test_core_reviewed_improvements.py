@@ -342,8 +342,9 @@ def test_report_caps_reads_values_and_flags_without_silent_truncation():
                         "callees": ["RpcServerInqCallAttributes"] * many}}
     plain = plaintext_report(classify(reg), "t")
     assert f"and at least 5 more (of {many})" in plain
-    assert plain.count(f"and at least 5 more (of {many})") == 3  # flags, reads and the site's values
-    assert f"or {DISPLAY_LIMIT}, and at least 5 more (of {many})" in plain
+    assert plain.count(f"and at least 5 more (of {many})") == 2  # flags and reads
+    # the site's own value overflow is rendered inside the site, not as an overflow of the site list
+    assert f"or {DISPLAY_LIMIT} (and at least 5 more values, of {many})" in plain
     row = verdict_to_dict(classify(reg)[0])
     assert len(row["flags"]) == many and len(row["attribute_reads"]) == many  # the export keeps everything
 

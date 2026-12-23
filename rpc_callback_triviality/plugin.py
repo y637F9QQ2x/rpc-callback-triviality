@@ -122,6 +122,24 @@ def _view_key(bv: Any) -> object:
     return bv
 
 
+def _busy_message() -> None:
+    _message(f"{TITLE}: a classification is already running on this view; wait for it to finish or "
+             "cancel it in the status bar.", error=True)
+
+
+def _busy(bv: Any) -> bool:
+    """Whether a task of this plugin is running on ``bv`` now; if so, say so.
+
+    A command calls this before its dialogs so a busy view does not ask for input it cannot use.
+    It is advisory only: :func:`_launch` still does the atomic check-and-claim.
+    """
+    with _RUNNING_LOCK:
+        busy = _view_key(bv) in _RUNNING
+    if busy:
+        _busy_message()
+    return busy
+
+
 def _launch(bv: Any, task: "_ClassifyTask") -> Optional["_ClassifyTask"]:
     """Start ``task`` in the background unless a task of this plugin is already running on ``bv``.
 
@@ -134,8 +152,7 @@ def _launch(bv: Any, task: "_ClassifyTask") -> Optional["_ClassifyTask"]:
         if not busy:
             _RUNNING.add(key)
     if busy:
-        _message(f"{TITLE}: a classification is already running on this view; wait for it to finish or "
-                 "cancel it in the status bar.", error=True)
+        _busy_message()
         return None
     task.guard = key
     try:
@@ -284,6 +301,8 @@ def classify_from_text(bv: Any) -> Optional[Tuple[CallbackVerdict, ...]]:
 
 def classify_file_and_export(bv: Any) -> Optional[str]:
     """Command: classify a JSON analysis-data file and write the full result to a JSON file."""
+    if _busy(bv):
+        return None
     path = bn.get_open_filename_input("RPC callback analysis data (JSON)", "*.json")
     if not path:
         return None

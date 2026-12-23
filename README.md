@@ -99,7 +99,7 @@ Each registration entry is an object:
 | --- | --- |
 | `interface`, `interface_name` | The interface UUID and name (optional, for labelling). |
 | `callback_address`, `callback_name` | The resolved security-callback address and name. A missing address with no `callback` body means no callback is registered. |
-| `flags` | The interface registration flags: a list of names (for example `["RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH"]`), or the integer `Flags` argument of `RpcServerRegisterIf2` / `RpcServerRegisterIfEx` / `RpcServerRegisterIf3` (for example `16`), which is decoded into the `RPC_IF_*` names (bits without a name are kept as one hexadecimal entry such as `"0x200"`). Leave it out when the flags are unknown; `[]` or `0` means no flag is set. |
+| `flags` | The interface registration flags: a list of names (for example `["RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH"]`), or the integer `Flags` argument of `RpcServerRegisterIf2` / `RpcServerRegisterIfEx` / `RpcServerRegisterIf3` (for example `16`), which is decoded into the `RPC_IF_*` names (bits without a name are kept as one hexadecimal entry such as `"0x200"`). A list entry that is a number written as text (`"0x40"`, `"64"`) is decoded the same way; any other string is kept as a name. Leave it out when the flags are unknown; `[]` or `0` means no flag is set. |
 | `callback` | The callback body facts: `returns`, `callees`, `attribute_reads`, `branches`. |
 
 Each return site is `{"address": int, "values": [status, ...], "resolved": bool}`. A
@@ -143,6 +143,8 @@ Two notes qualify a verdict without changing it:
   `RPC_IF_SEC_NO_CACHE` is set (or `RPC_IF_SEC_CACHE_PER_PROC` makes the cache per
   procedure). Such a row is noted and gets `cache_sensitive: true`; when no `flags` were
   supplied it gets `cache_sensitive: null` and a note that the cache could not be assessed.
+  A callback whose every return site denies never produces a successful result to cache,
+  so it gets `cache_sensitive: false` and no cache note.
 
 ### Result
 
