@@ -58,6 +58,12 @@ def test_numeric_flag_strings_mix_with_names_and_are_deduplicated():
     assert reg.flags == ("RPC_IF_SEC_NO_CACHE", "RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH", "CUSTOM", "0x200")
 
 
+def test_repeated_flag_names_are_kept_once_in_first_seen_order():
+    # Intended: a flag is a set member, so a repeated name (as for the integer form) is listed once.
+    reg = parse_registration({"flags": ["CUSTOM", "RPC_IF_OLE", "CUSTOM", "RPC_IF_OLE"]})
+    assert reg.flags == ("CUSTOM", "RPC_IF_OLE")
+
+
 def test_numeric_flag_string_suppresses_the_cache_note():
     verdict = classify({"callback_address": 1, "flags": ["0x40"],
                         "callback": {"returns": [{"values": [0]}, {"values": [5]}],
