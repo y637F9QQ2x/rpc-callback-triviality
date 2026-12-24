@@ -175,18 +175,19 @@ def test_prior_art_describes_other_tools_without_listing_their_gaps():
     assert "This plugin turns the supplied return value-sets" in flat
 
 
-#: Names of tooling that is not published; shipped text must describe the input generically.
-_UNPUBLISHED_TOOLING = ("bn_resolve_dispatch", "bn_possible_values", "bn_sinks", "bn_guards", "deep verb",
-                        "deep-verb", "research workflow")
+#: Tool-specific terms that shipped text must not use; it describes the analysis input generically.
+_TOOL_SPECIFIC_TERMS = tuple(re.compile(pattern) for pattern in (
+    re.escape("bn_resolve_dispatch"), re.escape("bn_possible_values"), re.escape("bn_sinks"),
+    re.escape("bn_guards"), r"deep[ -]verb", r"research\s+workflow"))
 
 
-def test_shipped_text_names_no_unpublished_tooling():
+def test_shipped_text_names_no_tool_specific_terms():
     shipped = [ROOT / "README.md", ROOT / "plugin.json"]
     shipped += sorted((ROOT / "rpc_callback_triviality").rglob("*.py"))
     for path in shipped:
         text = path.read_text(encoding="utf-8").lower()
-        for name in _UNPUBLISHED_TOOLING:
-            assert name not in text, f"{path.name}: {name}"
+        for term in _TOOL_SPECIFIC_TERMS:
+            assert not term.search(text), f"{path.name}: {term.pattern}"
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "[bn-orchestrator-mcp](https://github.com/y637F9QQ2x/bn-orchestrator-mcp)" in readme
 

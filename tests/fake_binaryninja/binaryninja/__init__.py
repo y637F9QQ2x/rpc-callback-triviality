@@ -7,10 +7,11 @@ Module-level lists record what the plugin did; ``reset()`` clears every piece
 of shared state between tests.
 
 ``BinaryView.parse_types_from_string`` implements a small C declaration parser
-for the subset the plugin emits (structs, ``__packed``, ``__padding``,
-typedefs, backtick-quoted names, pointers and arrays).  It computes packed
-member offsets, rejects unknown or incomplete types like Clang would, and
-raises ``SyntaxError`` on malformed input.
+(structs, ``__packed``, ``__padding``, typedefs, backtick-quoted names, pointers
+and arrays).  This plugin defines no types and never calls it; it stays so the
+stand-in keeps that part of the API.  It computes packed member offsets, rejects
+unknown or incomplete types like Clang would, and raises ``SyntaxError`` on
+malformed input.
 """
 
 from __future__ import annotations
