@@ -1,29 +1,30 @@
 # RPC Security-Callback Triviality Verdict
 
-Classifies the security callback registered for each Windows RPC interface into one
-of three strength classes, so that a callback which performs no real authorization is
-flagged rather than quietly skipped.
+Reads JSON facts about the security callback of each Windows RPC interface registration
+(its return-site status values, callees and branch operands) and classifies the callback
+as `always-allow`, `attribute-blind` or `real-check`, so that a callback which performs
+no real authorization is flagged rather than skipped.
 
 A Windows RPC interface registered with `RpcServerRegisterIf2` / `RpcServerRegisterIfEx`
 / `RpcServerRegisterIf3` may supply an `RPC_IF_CALLBACK` security callback that the
 runtime invokes on each call; the callback returns `RPC_S_OK` to allow the call or a
 non-zero status to deny it. A callback that returns `RPC_S_OK` on every path authorizes
-nothing: this is the shape of the Windows Local Session Manager denial-of-service issues
-CVE-2022-37998 and CVE-2022-37973, where the interface was registered with a security
-callback that always returns `RPC_S_OK`, allowing access to everyone.
+nothing. The Windows Local Session Manager denial-of-service issues CVE-2022-37998 and
+CVE-2022-37973 have this shape: the affected interface was registered with such a
+callback.
 
-This plugin takes the resolved callback address and the callback body facts extracted by
-deeper analysis, and emits one verdict per registration:
+The plugin emits one verdict per registration:
 
 | Class | Meaning |
 | --- | --- |
 | `always-allow` | Every return site is known to return only `RPC_S_OK`, so the callback allows every caller. |
-| `attribute-blind` | The body never reads a call attribute or the auth client (never reaches `RpcServerInqCallAttributes`, never touches `RPC_CALL_ATTRIBUTES`), so its return value is based on nothing about the caller's authenticated identity. |
+| `attribute-blind` | The supplied facts show no call-attribute or auth-client read (such as a call to `RpcServerInqCallAttributes` or a read of `RPC_CALL_ATTRIBUTES`) and no authorization branch. The verdict carries a note that incomplete facts look the same. |
 | `real-check` | The body reads a call attribute, or branches on the opnum, the authentication level, the client SID or the protocol sequence. |
 
-A registration with no security callback is reported separately as `no-callback`: this
-is **not** automatically fail-open, because without `RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH`
-the runtime still filters unauthenticated calls before any callback would run.
+A registration with no security callback is reported separately as `no-callback`.
+Without `RPC_IF_ALLOW_CALLBACKS_WITH_NO_AUTH` the runtime still filters unauthenticated
+calls before any callback would run, so a missing callback is not automatically
+fail-open.
 
 ```json
 {
@@ -48,14 +49,12 @@ no network connections and collects no telemetry.
 
 ## How the analysis is driven
 
-The classification is a pure decision over supplied facts. The resolved callback address,
+The classification is a pure decision over five inputs: the resolved callback address,
 the return-site value-sets, the callee inventory, the call-attribute reads and the branch
-facts are **supplied as structured data**; the plugin never derives them from raw bytes.
-They can be produced by any analysis that resolves the callback from the registration
-argument and extracts its return value-sets, callees and branch conditions (for example
-with Binary Ninja's possible-value-set and MLIL APIs).
-[bn-orchestrator-mcp](https://github.com/y637F9QQ2x/bn-orchestrator-mcp) wraps the same pure
-core as its `rpc-callback-triviality.classify` tool.
+facts. Any analysis that resolves the callback from the registration argument and
+extracts its return value-sets, callees and branch conditions can produce them, for
+example one built on Binary Ninja's possible-value-set and MLIL APIs. The format is
+described under [Analysis data](#analysis-data).
 
 ## Installation
 
@@ -118,13 +117,20 @@ operand is categorized as `procnum`, `auth_level`, `sid`, `protseq` or `other`, 
 first four count as a real authorization check. A non-empty `category` overrides that
 categorization (for example when the extractor already knows what the branch tests).
 
-A callee named like `RpcServerInqCallAttributes`, `RpcBindingInqAuthClient`,
-`RpcImpersonateClient`, `I_RpcBindingIsClientLocal`, `I_RpcBindingInqTransportType`,
-`I_RpcServerInqRemoteConnAddress`, `I_RpcServerInqLocalConnAddress`,
-`RpcBindingServerFromClient` or `RpcBindingToStringBinding` counts as a call-attribute
-read (`RpcStringBindingParse` alone does not, because it parses any string). Each
-`attribute_reads` entry is either a string (a callee or field name) or
-`{"name": str, "address": int, "kind": str}`, for a struct-field read that is not a call.
+A callee counts as a call-attribute read when its name, lowercased and stripped of
+everything but letters and digits, contains one of these markers: `InqCallAttributes`,
+`InqAuthClient`, `InqAuthInfo`, `InqLocalClientPid`, `InqSecurityContext`, `InqWireId`,
+`ImpersonateClient`, `IsClientLocal`, `InqTransportType`,
+`GetAuthorizationContextForClient`, `InqClientTokenAttributes`, `InqRemoteConnAddress`,
+`InqLocalConnAddress`, `BindingServerFromClient` or `BindingToStringBinding`. The `I_`
+prefix and the `Ex` and `2` suffixes therefore still match, so `RpcServerInqCallAttributes`,
+`RpcBindingInqAuthClient`, `RpcImpersonateClient`, `I_RpcBindingIsClientLocal`,
+`I_RpcBindingInqTransportType`, `I_RpcServerInqRemoteConnAddress`,
+`I_RpcServerInqLocalConnAddress`, `RpcBindingServerFromClient` and
+`RpcBindingToStringBinding` all count. `RpcStringBindingParse` alone does not, because it
+parses any string. Each `attribute_reads` entry is either a string (a callee or field
+name) or `{"name": str, "address": int, "kind": str}`, for a struct-field read that is
+not a call.
 
 The decision is made in this order: when every return site is known to return only
 `RPC_S_OK` the verdict is `always-allow`, even if a call attribute is read; otherwise a
@@ -141,10 +147,10 @@ Two notes qualify a verdict without changing it:
   successful callback result is cached per security context, so an allow decision for one
   opnum can be reused for other opnums on the same connection unless
   `RPC_IF_SEC_NO_CACHE` is set (or `RPC_IF_SEC_CACHE_PER_PROC` makes the cache per
-  procedure). Such a row is noted and gets `cache_sensitive: true`; when no `flags` were
-  supplied it gets `cache_sensitive: null` and a note that the cache could not be assessed.
-  A callback whose every return site denies never produces a successful result to cache,
-  so it gets `cache_sensitive: false` and no cache note.
+  procedure). Such a row is noted and gets `cache_sensitive: true`. When the input
+  leaves out `flags`, the row gets `cache_sensitive: null` and a note that the cache
+  could not be assessed. A callback whose every return site denies produces nothing to
+  cache, so it gets `cache_sensitive: false` and the cache note is left out.
 
 ### Result
 
@@ -193,10 +199,8 @@ beyond the limit) raises `core.ParseError` (a `ValueError`) and nothing else.
 
 ## Limitations
 
-- The plugin classifies the callback from supplied facts; it does not disassemble the
-  security callback to extract the return value-sets, the callee inventory or the branch
-  facts itself. Those come from deeper analysis (any tool that produces them) and are
-  handed in as structured data.
+- The plugin does not disassemble the security callback. The return value-sets, the
+  callee inventory and the branch facts come from whatever tool wrote the JSON input.
 - `always-allow` needs the return value-sets of every return site. If some sites are
   unresolved, the callback cannot be called always-allow; it is reported as `real-check` or
   `attribute-blind`, never silently assumed to allow.
@@ -241,7 +245,7 @@ Elgharabawy, Google Project Zero, qtc-de, Jean-Marie Borello or Vector 35.
 
 The tests run without Binary Ninja: `tests/fake_binaryninja` stands in for the API calls
 the plugin makes, and `tests/conftest.py` puts it on `sys.path`.
-`tests/test_api_conformance.py` keeps that stand-in honest: when a Binary Ninja
+`tests/test_api_conformance.py` checks that stand-in against the real API: when a Binary Ninja
 installation is found (or `BN_PYTHON_API` points at one), it parses the real Python API
 with `ast` and checks the signatures, property names, enum values and exports the plugin
 relies on; without an installation it is skipped.
@@ -253,7 +257,7 @@ relies on; without an installation it is skipped.
 
 ```
 python -m pip install pytest "coverage[toml]"
-python -m coverage run -m pytest tests/
+python -m coverage run -m pytest tests/ -v
 python -m coverage report
 ```
 

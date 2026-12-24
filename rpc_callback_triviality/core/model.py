@@ -58,7 +58,7 @@ NO_CALLBACK = "no-callback"
 CLASSES = (ALWAYS_ALLOW, ATTRIBUTE_BLIND, REAL_CHECK)
 #: Every verdict value, ordered from most to least concerning (for ranking rows).
 SEVERITY_ORDER = (ALWAYS_ALLOW, ATTRIBUTE_BLIND, REAL_CHECK, NO_CALLBACK)
-#: Branch operand categories that count as a genuine authorization check.
+#: Branch operand categories that count as an authorization check.
 AUTHORIZATION_CATEGORIES = frozenset(("procnum", "auth_level", "sid", "protseq"))
 
 

@@ -1,7 +1,7 @@
 """Serialize the callback verdicts to the tool result and to human-readable reports.
 
 :func:`rpc_callback_triviality` is the one entry point the orchestrator wraps: it
-takes the supplied analysis data and returns the result dictionary - one row per
+takes the supplied analysis data and returns the result dictionary: one row per
 interface registration with its strength class (``always-allow``, ``attribute-blind``,
 ``real-check`` or ``no-callback``), the deciding return sites named, the call-attribute
 reads and the authorization branches, plus a summary with the per-class counts.

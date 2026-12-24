@@ -4,9 +4,9 @@ This module and ``plugin.py`` are the only ones that import ``binaryninja``.  Th
 classifies each RPC interface registration's security callback from supplied analysis
 data; the adapter only moves that data between Binary Ninja and the core: it reads the
 JSON text the user supplies (a file or a typed string), parses it, runs the core and
-shows the report.  It never derives the analysis from raw bytes - the resolved callback
+shows the report.  It never derives the analysis from raw bytes: the resolved callback
 address, the return-site value-sets, the callee inventory and the branch facts come from
-a deeper analysis of the callback and are handed in as structured data.
+another analysis of the callback and are handed in as structured data.
 
 File reading is bounded (:data:`MAX_INPUT_BYTES`); malformed JSON and malformed analysis
 data surface as :class:`AdapterError` with a clear message.

@@ -1,10 +1,10 @@
 """Binary Ninja registration for RPC Security-Callback Triviality Verdict: settings and commands.
 
 The plugin exposes the callback-triviality classifier in the UI.  The caller supplies the
-analysis data - per interface registration, the resolved security-callback address and the
-callback body facts (return-site value-sets, callee inventory, call-attribute reads and
-branch facts) extracted by a deeper analysis - as JSON, in a file or typed
-in; the plugin runs the pure core and shows each registration's strength verdict.  Each
+analysis data as JSON, in a file or typed in.  For each interface registration it holds the
+resolved security-callback address and the callback body facts (return-site value-sets,
+callee inventory, call-attribute reads and branch facts) that another analysis extracted.
+The plugin runs the pure core and shows each registration's strength verdict.  Each
 command reports to the log and the status bar; with a UI it shows a Markdown report, and
 failures open a message box.  :func:`register` is idempotent.
 """

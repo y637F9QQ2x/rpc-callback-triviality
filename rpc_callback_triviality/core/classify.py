@@ -1,10 +1,10 @@
 """Classify each RPC interface registration's security callback into a strength class.
 
-:func:`classify` takes the supplied analysis data - one entry per interface
-registration, each with the interface identity, the resolved security-callback
-address, and the callback body facts (the extracted analysis: return-site value-sets,
-the callee inventory, explicit call-attribute reads, and branch/guard facts) - and
-returns one :class:`~.model.CallbackVerdict` per registration.
+:func:`classify` takes the supplied analysis data, one entry per interface
+registration, and returns one :class:`~.model.CallbackVerdict` per registration.  Each
+entry holds the interface identity, the resolved security-callback address and the
+callback body facts (the extracted analysis: return-site value-sets, the callee
+inventory, explicit call-attribute reads, and branch/guard facts).
 
 The decision, most fail-open first:
 
@@ -261,7 +261,7 @@ def classify_registration(reg: Registration) -> CallbackVerdict:
             notes.append("every return site is known to return a non-RPC_S_OK status, so the callback denies every "
                          "caller (fail-closed); it is listed as attribute-blind because it consults nothing about "
                          "the caller, not because it lets callers in")
-        # This verdict rests on the ABSENCE of a call-attribute / auth-client read and of an authorization
+        # This verdict rests on the absence of a call-attribute / auth-client read and of an authorization
         # branch among the supplied facts.  Absence is also what an incomplete fact extraction looks
         # like (no callee inventory or branch facts handed in), so the caveat is attached to every
         # attribute-blind verdict, not only to the no-return-site case, to keep a partial extraction from
